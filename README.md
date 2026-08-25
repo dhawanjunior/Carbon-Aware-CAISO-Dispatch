@@ -1,4 +1,4 @@
-# From Cost to Carbon: Carbon-Aware Microgrid Dispatch
+# Carbon-Aware Microgrid Dispatch Framework
 
 LSTM load forecasting + Pyomo MILP battery dispatch optimizing explicitly for **carbon emissions instead of cost**, evaluated on real hourly CAISO grid data (June 2023 – June 2025).
 
