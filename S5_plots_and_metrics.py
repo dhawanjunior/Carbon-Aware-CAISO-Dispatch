@@ -10,7 +10,6 @@ from S4_milp_dispatch import (
     T, SCALE, MULTI_WINDOW_CSV,
 )
 
-
 def plot_forecast(y_test_real, lstm_real, sample_hours=100,
                    save_path=os.path.join(OUTPUT_DIR, "forecast_vs_actual.png")):
     plt.figure(figsize=(10, 5))

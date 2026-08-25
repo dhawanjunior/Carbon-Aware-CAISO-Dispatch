@@ -1,71 +1,90 @@
-# Carbon-Aware Microgrid Dispatch (CAISO)
+# From Cost to Carbon: Carbon-Aware Microgrid Dispatch
 
-LSTM-based load forecasting + MILP battery dispatch optimization that minimizes
-carbon emissions (not cost) using **real, hourly CAISO grid data**.
+LSTM load forecasting + Pyomo MILP battery dispatch optimizing explicitly for **carbon emissions instead of cost**, evaluated on real hourly CAISO grid data (June 2023 – June 2025).
+
+## Why I built this
+
+This repository was built following the Cohere Labs ML Summer School as background work and baseline experimentation for an upcoming NeurIPS Climate Change AI (CCAI) workshop submission (*From Cost to Carbon: LSTM-Forecasted MILP Dispatch on Real CAISO Fuel-Mix Data*). 
+
+While the broader research direction explores Graph Neural Networks (GNNs) for spatial load forecasting, this project establishes a complete, real-data pipeline to evaluate a core question: does scheduling a battery purely against time-varying grid carbon intensity ($CI_t$) produce a measurably lower-emission dispatch schedule than standard cost minimization under identical operational constraints?
+
+Initial optimization runs at full CAISO system scale (tens of thousands of MW) yielded ~0% emissions reduction because a 20 MW battery cannot alter system-wide demand. Scaling demand to a representative microgrid size (battery rating to peak load ratio $\approx 0.42$) revealed the carbon-shifting effect clearly. Evaluating across 722 independent 24-hour windows demonstrated that carbon-aware dispatch consistently outperforms flat-cost dispatch, with the deepest savings occurring during spring solar troughs.
 
 ## Pipeline
 
-1. `01_fetch_ci.py` — pulls real CAISO fuel mix (`gridstatus` → CAISO OASIS) and
-   computes hourly carbon intensity CI_t from published emission factors
-   (IPCC AR5 WG3 Annex III / US EPA eGRID).
-2. `02_preprocessing.py` — cleans load/solar data, adds cyclical time encoding,
-   merges in real CI_t by timestamp.
-3. `03_lstm_forecast.py` — PyTorch LSTM forecasts next-hour load; benchmarked
-   against a naive persistence baseline.
-4. `04_milp_dispatch.py` — Pyomo MILP dispatches a battery to minimize
-   `sum(CI_t * grid_import_t)`, compared against a flat-cost (carbon-blind)
-   dispatch baseline.
-5. `05_plots_and_metrics.py` — generates the forecast plot, dispatch comparison
-   plot, and metrics table below.
+1. `S1_fetch_ci.py` — Fetches hourly CAISO fuel mix data via `gridstatus` (2023–2025) and calculates carbon intensity $CI_t$ using published IPCC AR5 and US EPA eGRID emission factors.
+2. `S2_preprocessing.py` — Cleans raw data, handles timestamp alignment, applies cyclical sine/cosine time encodings (hour, day of week, month), and merges $CI_t$.
+3. `S3_lstm_forecast.py` — PyTorch LSTM load forecaster benchmarked against persistence ($t-1$) and seasonal-naive ($t-168$) baselines.
+4. `S4_milp_dispatch.py` — Pyomo MILP optimizer minimizing $\sum CI_t \cdot p_{\text{grid}}(t)$ vs. a flat-cost baseline across 722 non-overlapping 24h windows, including battery-to-load scale sensitivity checks.
+5. `S5_plots_and_metrics.py` — Generates forecast comparison plots, state-of-charge profiles, multi-window reduction distribution plots, and summary metric tables.
 
 ## Methodology
 
-**Cyclical time encoding** — for `v` in {hour, day-of-week, month} with period `P`:
-
-    v_sin = sin(2π·v / P),  v_cos = cos(2π·v / P)
-
-**Carbon intensity** — from real fuel mix, source `i` with emission factor `EF_i`:
-
-    CI_t = Σ MW_i(t)·EF_i  /  Σ MW_i(t)      [gCO2/kWh]
-
-**MILP objective** (the core idea): minimize emissions indirectly through grid
-purchase decisions weighted by carbon intensity, not through flat cost:
-
-    min  Σ_t  CI_t · p_grid(t)
-
-subject to power balance, battery SOC dynamics, and charge/discharge limits
-(see `04_milp_dispatch.py` for full constraint set).
+- **Cyclical Time Features**: Encoded using sine/cosine transformations ($\sin(2\pi \cdot t / T)$, $\cos(2\pi \cdot t / T)$) so adjacent hours across midnight remain continuous in feature space.
+- **Carbon Intensity Signal**: Calculated from real fuel mix generation:
+  $$CI_t = \frac{\sum_i \text{MW}_i(t) \cdot \text{EF}_i}{\sum_i \text{MW}_i(t)} \quad (\text{gCO}_2/\text{kWh})$$
+- **Dispatch Formulation**: Formulated in Pyomo and solved via GLPK. Minimizes total emissions ($\min \sum_t CI_t \cdot p_{\text{grid}}(t)$) subject to power balance, SOC state transition dynamics ($\eta = 0.95$), charge/discharge limits (20 MW / 100 MWh battery), binary non-simultaneous charge/discharge constraints, and terminal SOC balance.
+- **Scale Anchor**: Demand and solar generation are scaled down by a factor of 0.001 (`MICROGRID_SCALE = 0.001`) to yield a realistic battery-to-peak-demand ratio of 0.42 (20 MW battery serving a 47.3 MW peak load).
 
 ## Results
 
-*(fill in after running the pipeline on your date range)*
+### 1. Representative 24-Hour Window Performance
+Evaluated on held-out test data for a representative 24-hour window (Battery-to-Peak Ratio $= 0.42$):
 
 | Metric | Value |
 |---|---|
-| LSTM RMSE (MW) | — |
-| LSTM MAE (MW) | — |
-| LSTM R² | — |
-| Naive persistence RMSE (MW) | — |
-| Carbon-aware dispatch emissions (gCO2) | — |
-| Naive (flat-cost) dispatch emissions (gCO2) | — |
-| Emissions reduction vs. naive | — % |
+| LSTM RMSE (MW) | 746.25 |
+| LSTM MAE (MW) | 573.36 |
+| LSTM $R^2$ | 0.9634 |
+| Naive Persistence RMSE (MW) | 1205.02 |
+| Seasonal Naive RMSE ($t-168$, MW) | 2479.40 |
+| Carbon-Aware Dispatch Emissions ($\text{gCO}_2$) | 66,612.6 |
+| Flat-Cost Dispatch Emissions ($\text{gCO}_2$) | 81,440.2 |
+| **Emissions Reduction vs. Flat-Cost Baseline** | **18.21%** |
 
-![Forecast vs Actual](results/forecast_vs_actual.png)
-![Dispatch Comparison](results/dispatch_comparison.png)
+### 2. Robustness Across 722 Independent Windows (June 2023 – June 2025)
+Across 722 non-overlapping 24-hour windows:
+- **Mean Reduction**: **10.80%** ($\pm 6.13\%$)
+- **Median Reduction**: **9.39%** (Range: 0.44% – 34.13%)
+- **Seasonal Distribution**: Monthly mean reduction ranges from **5.22%** in December to **20.21%** in May. Achievable reductions concentrate in spring (14–20%) when CAISO's solar-driven midday carbon intensity trough is deepest (~85–100 $\text{gCO}_2/\text{kWh}$).
+
+### 3. Battery-to-Load Ratio Sensitivity
+Sweeping demand/solar scale factors while holding battery specifications fixed (20 MW / 100 MWh):
+
+| Scale Factor | Peak Load (MW) | Battery : Peak Ratio | Reduction (%) |
+|---|---|---|---|
+| 1.0000 | 47,325.4 | 0.00 | 0.02% |
+| 0.0100 | 473.3 | 0.04 | 1.72% |
+| 0.0020 | 94.7 | 0.21 | 8.82% |
+| **0.0010** | **47.3** | **0.42** | **18.21%** |
+| 0.0005 | 23.7 | 0.85 | 35.62% |
+| 0.0001 | 4.7 | 4.23 | 53.99% |
+
+![Forecast vs Actual](outputs/forecast_vs_actual.png)
+![Dispatch Comparison](outputs/dispatch_comparison.png)
+![Reduction Distribution](outputs/reduction_distribution.png)
+
+## Limitations
+
+- **Perfect Foresight**: The MILP assumes deterministic 24-hour foresight; real-world deployment requires rolling horizon optimization under LSTM forecast uncertainty.
+- **Average vs. Marginal Intensity**: Uses average grid carbon intensity ($CI_t$) derived from published fuel mix rather than marginal operating emissions rate (MOER).
+
+## Next Steps
+
+Replace the LSTM forecaster with a Graph Neural Network (GNN) to capture spatial dependencies across CAISO sub-regions ahead of the full paper submission.
 
 ## Data sources
 
-- Fuel mix / carbon intensity: [CAISO OASIS](https://www.caiso.com) via
-  [`gridstatus`](https://github.com/kmax12/gridstatus)
-- Emission factors: IPCC AR5 WG3 Annex III (2014); US EPA eGRID
+- CAISO OASIS via [`gridstatus`](https://github.com/gridstatus/gridstatus) (hourly generation mix, June 2023 – June 2025)
+- Emission factors: IPCC AR5 WG3 Annex III (2014) and US EPA eGRID
 
 ## Setup
 
 ```bash
 pip install -r requirements.txt
-python 01_fetch_ci.py       # requires open internet — run locally or in Colab
-python 02_preprocessing.py
-python 03_lstm_forecast.py
-python 04_milp_dispatch.py
-python 05_plots_and_metrics.py
-```
+
+python S1_fetch_ci.py
+python S2_preprocessing.py
+python S3_lstm_forecast.py
+python S4_milp_dispatch.py
+python S5_plots_and_metrics.py
