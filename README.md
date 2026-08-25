@@ -60,10 +60,10 @@ Sweeping demand/solar scale factors while holding battery specifications fixed (
 | 0.0005 | 23.7 | 0.85 | 35.62% |
 | 0.0001 | 4.7 | 4.23 | 53.99% |
 
-![Forecast vs Actual](outputs/forecast_vs_actual.png)
-![Dispatch Comparison](outputs/dispatch_comparison.png)
-![Dispatch Profile](outputs/dispatch_profile.png)
-![Reduction Distribution](outputs/reduction_distribution.png)
+![Forecast vs Actual](results/forecast_vs_actual.png)
+![Dispatch Comparison](results/dispatch_comparison.png)
+![Dispatch Profile](results/dispatch_profile.png)
+![Reduction Distribution](results/reduction_distribution.png)
 
 ## Limitations
 
